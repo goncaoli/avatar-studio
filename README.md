@@ -10,7 +10,9 @@ A opção `--use-system-ca` é necessária na rede Capgemini, por causa da inspe
 ## Azure App Service
 Usar App Service Linux com Node 24 LTS e arrancar com `npm start`. Nas definições da aplicação, configurar `AVATAR_DATA_DIR=/home/data`; o App Service mantém os ficheiros nesse caminho entre reinícios e implementações. Configurar também as chaves Azure OpenAI e Speech como variáveis de ambiente, nunca no repositório. As credenciais do ServiceNow podem ser definidas em `SERVICENOW_CLIENT_ID` e `SERVICENOW_CLIENT_SECRET`.
 
-Manter uma instância enquanto os dados forem guardados em ficheiros. Antes de permitir acesso público, ativar autenticação Microsoft Entra no App Service: as rotas de edição, integrações e histórico ainda não têm autenticação própria. Para escalar ou servir vários escritores em simultâneo, migrar os dados para uma base de dados e armazenamento de objetos.
+Para uma demonstração pública sem início de sessão, definir `PUBLIC_GUEST_MODE=true`. Nesse modo, os visitantes podem consultar o catálogo e conversar, mas a edição, as integrações e o histórico ficam desativados; as conversas não são guardadas e há um limite global de 20 pedidos de chat por minuto. Este limite reduz abuso, mas não substitui alertas e limites de gastos nos serviços de IA.
+
+Manter uma instância enquanto os dados forem guardados em ficheiros. Para voltar a permitir administração ou integrações, proteger essas rotas com autenticação antes de desativar o modo público. Para escalar ou servir vários escritores em simultâneo, migrar os dados para uma base de dados e armazenamento de objetos.
 
 ## Como funciona
 | Peça | Serviço |

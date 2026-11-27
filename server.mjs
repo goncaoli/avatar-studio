@@ -28,6 +28,18 @@ const OPENAI_BASE = env("AZURE_OPENAI_ENDPOINT").split("/responses")[0].replace(
 const DEPLOYMENT = env("AZURE_OPENAI_DEPLOYMENT", "gpt-5.1");
 const SPEECH_KEY = env("SPEECH_KEY", env("AZURE_OPENAI_API_KEY"));
 const SPEECH_REGION = env("SPEECH_REGION");
+const PUBLIC_GUEST_MODE = env("PUBLIC_GUEST_MODE").toLowerCase() === "true";
+const PUBLIC_CHAT_LIMIT = 20;
+const PUBLIC_CHAT_WINDOW_MS = 60_000;
+const publicChatRequests = [];
+
+function allowPublicChat() {
+  const cutoff = Date.now() - PUBLIC_CHAT_WINDOW_MS;
+  while (publicChatRequests.length && publicChatRequests[0] < cutoff) publicChatRequests.shift();
+  if (publicChatRequests.length >= PUBLIC_CHAT_LIMIT) return false;
+  publicChatRequests.push(Date.now());
+  return true;
+}
 
 // --- Avatares ------------------------------------------------------------
 const SEED = [
@@ -111,6 +123,14 @@ function cleanIntegration(i) {
 }
 const PRIVATE_INTEGRATION_FIELDS = ["clientId", "clientSecret", "apiToken", "accessToken", "botToken", "apiKey"];
 function publicAvatar(avatar) {
+  if (PUBLIC_GUEST_MODE) {
+    return {
+      id: avatar.id, name: avatar.name, role: avatar.role,
+      character: avatar.character, style: avatar.style, kind: avatar.kind,
+      model: avatar.model, gender: avatar.gender, voice: avatar.voice,
+      languages: avatar.languages, greeting: avatar.greeting,
+    };
+  }
   if (!avatar.integration) return avatar;
   const integration = { ...avatar.integration };
   for (const field of PRIVATE_INTEGRATION_FIELDS) delete integration[field];
@@ -742,7 +762,7 @@ function systemPrompt(a, lang, knowledge) {
     `- Em português usa SEMPRE português europeu: "está a fazer" e não "está fazendo", "ecrã", "telemóvel", "equipa". Trata o utilizador na 3.ª pessoa ("pode", "deseja"), sem "tu" nem "você".`,
     `- Se não souberes algo, di-lo com franqueza; não inventes.`,
     `- ${langRule}`,
-    integrationPrompt(a.integration),
+    PUBLIC_GUEST_MODE ? "" : integrationPrompt(a.integration),
   ].filter(Boolean).join("\n");
 }
 
@@ -783,17 +803,21 @@ async function readStream(up) {
 }
 
 async function chat(req, res) {
-  const { avatarId, avatar: inline, messages = [], lang = "auto", session = {} } = await readJson(req);
+  if (PUBLIC_GUEST_MODE && !allowPublicChat()) {
+    res.writeHead(429, { "Content-Type": "application/json; charset=utf-8", "Retry-After": "60" });
+    return res.end(JSON.stringify({ error: "Limite temporário de conversas atingido. Tente novamente dentro de um minuto." }));
+  }
+  const { avatarId, avatar: inline, messages = [], lang = "auto", session = {} } = await readJson(req, PUBLIC_GUEST_MODE ? 100_000 : 200_000);
   const avatar = avatarId === "preview" && inline
-    ? cleanAvatar(inline, "preview")
+    ? cleanAvatar(PUBLIC_GUEST_MODE ? { ...inline, instructions: "És um avatar de demonstração simpático. Responde a perguntas gerais de forma segura e concisa.", knowledge: "", integration: null } : inline, "preview")
     : (await loadAvatars()).find((a) => a.id === avatarId);
   if (!avatar) return send(res, 404, { error: "Avatar não encontrado" });
 
-  const history = messages.slice(-16).map((m) => ({
-    role: m.role === "assistant" ? "assistant" : "user", content: str(m.content, 4000),
+  const history = messages.slice(PUBLIC_GUEST_MODE ? -8 : -16).map((m) => ({
+    role: m.role === "assistant" ? "assistant" : "user", content: str(m.content, PUBLIC_GUEST_MODE ? 1500 : 4000),
   }));
   const knowledge = await knowledgeFor(avatar, history);
-  const tools = integrationTools(avatar.integration);
+  const tools = PUBLIC_GUEST_MODE ? [] : integrationTools(avatar.integration);
   const msgs = [{ role: "system", content: systemPrompt(avatar, lang, knowledge) }, ...history];
 
   res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" });
@@ -831,10 +855,12 @@ async function chat(req, res) {
   const tag = fullReply.match(/^\s*\[\[([a-zA-Z]{2,3}-[a-zA-Z]{2,4})\]\]\s*/);
   const replyLang = tag?.[1] || (lang !== "auto" ? lang : "");
   const question = history.filter((m) => m.role === "user").at(-1)?.content || "";
-  await logTurn(session.id, avatar, session, [
-    { role: "user", content: question, lang: lang !== "auto" ? lang : replyLang },
-    { role: "assistant", content: tag ? fullReply.slice(tag[0].length).trim() : fullReply.trim(), lang: replyLang },
-  ]).catch((e) => console.error("Histórico:", e.message));
+  if (!PUBLIC_GUEST_MODE) {
+    await logTurn(session.id, avatar, session, [
+      { role: "user", content: question, lang: lang !== "auto" ? lang : replyLang },
+      { role: "assistant", content: tag ? fullReply.slice(tag[0].length).trim() : fullReply.trim(), lang: replyLang },
+    ]).catch((e) => console.error("Histórico:", e.message));
+  }
 }
 
 // --- HTTP ----------------------------------------------------------------
@@ -863,9 +889,18 @@ async function serveStatic(req, res) {
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, "http://x");
   try {
+    if (PUBLIC_GUEST_MODE && (
+      (pathname === "/api/avatars" && req.method !== "GET") ||
+      pathname.startsWith("/api/avatars/") ||
+      pathname === "/api/integration" ||
+      pathname === "/api/conversations" ||
+      pathname.startsWith("/api/conversations/")
+    )) return send(res, 403, { error: "Esta função não está disponível no modo de visitante." });
+
     if (pathname === "/api/config" && req.method === "GET")
       return send(res, 200, { speechRegion: SPEECH_REGION, hasSpeech: !!(SPEECH_KEY && SPEECH_REGION),
-        hasModel: !!(env("AZURE_OPENAI_ENDPOINT") && env("AZURE_OPENAI_API_KEY")), deployment: DEPLOYMENT });
+        hasModel: !!(env("AZURE_OPENAI_ENDPOINT") && env("AZURE_OPENAI_API_KEY")), deployment: DEPLOYMENT,
+        publicMode: PUBLIC_GUEST_MODE });
 
     if (pathname === "/api/speech-token" && req.method === "GET") return send(res, 200, await speechToken());
     if (pathname === "/api/chat" && req.method === "POST") return await chat(req, res);

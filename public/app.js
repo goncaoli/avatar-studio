@@ -26,7 +26,7 @@ const LANGS = {
 const KIND = { full: "Corpo inteiro", photo: "Retrato" };
 
 const state = {
-  avatars: [], current: null, mode: null, history: [],
+  avatars: [], current: null, mode: null, history: [], publicMode: false,
   avatarSynth: null, pc: null, voiceSynth: null, voiceCfg: null,
   token: null, tokenAt: 0, gen: 0, chain: Promise.resolve(), listening: false, recognizer: null,
   filter: "all", backTo: "mine",
@@ -77,6 +77,7 @@ async function getToken(force = false) {
 
 // ---------- navegação ----------
 function show(view) {
+  if (state.publicMode && ["mine", "history"].includes(view)) view = "catalog";
   for (const v of ["mine", "catalog", "history", "talk"]) $("#" + v).hidden = v !== view;
   for (const t of document.querySelectorAll(".tabs [data-nav]")) t.classList.toggle("on", t.dataset.nav === view);
   if (view !== "talk") { endTalk(); state.backTo = view; }
@@ -157,6 +158,7 @@ $("#lineup").onclick = (e) => {
 
 function openLook(c) {
   const d = $("#lookDlg");
+  $("#useBtn").hidden = state.publicMode;
   d.querySelector("img").src = c.img;
   d.querySelector("#lookDlgTitle").textContent = c.name;
   d.querySelector(".meta").textContent = `${KIND[c.kind]}${c.label ? ", " + c.label.toLowerCase() : ""}, com voz ${c.gender === "male" ? "masculina" : "feminina"}.`;
@@ -685,7 +687,7 @@ function showSubs(text) {
 function endTalk() {
   keyLoop++;
   // Marca o fim da conversa no histórico (só existe se houve pelo menos uma pergunta).
-  if (state.sid && state.history.some((m) => m.role === "user")) navigator.sendBeacon(`/api/conversations/${state.sid}/end`);
+  if (!state.publicMode && state.sid && state.history.some((m) => m.role === "user")) navigator.sendBeacon(`/api/conversations/${state.sid}/end`);
   state.sid = null;
   state.abort?.abort();
   stopSpeaking();
@@ -1053,6 +1055,10 @@ addEventListener("pagehide", endTalk);
 (async () => {
   try {
     const c = await api("/api/config");
+    state.publicMode = !!c.publicMode;
+    if (state.publicMode) {
+      for (const tab of document.querySelectorAll('.tabs [data-nav="mine"], .tabs [data-nav="history"]')) tab.hidden = true;
+    }
     if (!c.hasModel) setStatus("Falta configurar o modelo no .env", true);
     else if (!c.hasSpeech) setStatus("Falta configurar o Azure Speech no .env", true);
   } catch { setStatus("Servidor indisponível", true); }
