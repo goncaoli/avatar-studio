@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Estúdio de Avatares</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&family=Ubuntu+Condensed&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <!-- crossorigin necessário para SRI; integrity deve ser atualizado se a versão do SDK mudar -->
+  <script src="https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@1.53.0/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js" crossorigin="anonymous" onerror="document.getElementById('status').textContent='Erro ao carregar o SDK de voz (rede ou CDN indisponível)'"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="#" data-nav="catalog"><span class="tally" aria-hidden="true"></span>Estúdio de Avatares</a>
+    <nav class="tabs" aria-label="Secções">
+      <a href="#" data-nav="catalog">Catálogo</a>
+      <a href="#" data-nav="mine">Os meus avatares</a>
+      <a href="#" data-nav="history">Conversas</a>
+    </nav>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+  </header>
+
+  <!-- Catálogo -->
+  <main id="catalog" class="view" hidden>
+    <section class="lineup-wrap" aria-labelledby="lineupTitle">
+      <div class="lineup-head">
+        <h1 id="lineupTitle">Avatares de corpo inteiro</h1>
+        <p>Escolha um avatar para conversar. Fala 13 línguas e responde em tempo real, por voz ou por escrito.</p>
+      </div>
+      <div id="lineup" class="lineup"></div>
+    </section>
+    <section class="faces" aria-labelledby="facesTitle">
+      <div class="faces-head">
+        <div>
+          <h2 id="facesTitle">Avatares em retrato</h2>
+          <p class="muted"><span id="count"></span> rostos para conversas de perto, como num ecrã de atendimento.</p>
+        </div>
+        <div id="filters" class="filters" role="group" aria-label="Filtrar retratos"></div>
+      </div>
+      <div id="grid" class="grid"></div>
+    </section>
+  </main>
+
+  <!-- Os meus avatares -->
+  <div id="mine" class="view" hidden role="region" aria-label="Os meus avatares">
+    <div class="page-head">
+      <div>
+        <h1>Os meus avatares</h1>
+        <p class="muted">Cada avatar tem cara, personalidade, conhecimento e línguas próprias.</p>
+      </div>
+      <button data-nav="catalog">Criar avatar</button>
+    </div>
+    <ul id="cards" class="roster"></ul>
+  </div>
+
+  <!-- Conversas -->
+  <div id="history" class="view" hidden role="region" aria-label="Histórico de conversas">
+    <div class="hist">
+      <aside class="hist-list">
+        <div class="hist-head">
+          <h1>Conversas</h1>
+          <p id="histSummary" class="muted"></p>
+          <div id="histFilter" class="filters" role="group" aria-label="Filtrar por avatar"></div>
+        </div>
+        <ol id="histItems" class="hist-items"></ol>
+      </aside>
+      <section id="histDetail" class="hist-detail" aria-live="polite"></section>
+    </div>
+  </div>
+
+  <!-- Conversa -->
+  <div id="talk" class="view" hidden role="region" aria-label="Conversa com avatar">
+    <div class="stage-col">
+      <div class="stage" id="stage">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="canvas"></canvas>
+        <audio id="audio" autoplay></audio>
+        <div id="placeholder" class="placeholder">
+          <img id="poster" alt="">
+          <p id="stageMsg">A ligar…</p>
+        </div>
+        <span id="modeBadge" class="badge" aria-hidden="true"></span>
+        <span id="stateTag" class="state-tag" hidden aria-live="polite"></span>
+        <button id="fsBtn" class="fs-btn" title="Ecrã inteiro (modo quiosque)" aria-label="Ecrã inteiro">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M4 9V4h5v2H6v3H4Zm11-5h5v5h-2V6h-3V4ZM4 15h2v3h3v2H4v-5Zm14 3v-3h2v5h-5v-2h3Z"/></svg>
+        </button>
+        <div id="heard" class="heard" hidden aria-live="polite"></div>
+        <div id="subs" class="subs" hidden aria-live="polite"></div>
+        <div class="kiosk-bar">
+          <button id="kMic" class="mic" aria-label="Falar" aria-pressed="false"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg></button>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="micBtn" class="mic" aria-label="Falar" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+        </button>
+        <span id="micHint" class="mic-hint" aria-live="polite">Toque para conversar</span>
+        <button id="stopBtn" class="ghost" title="Interromper (Esc)" aria-label="Interromper resposta do avatar">Interromper</button>
+        <span class="spacer"></span>
+        <label class="sel" for="sceneSel">Cenário
+          <select id="sceneSel">
+            <option value="capgemini">Capgemini</option>
+            <option value="studio">Estúdio</option>
+            <option value="light">Claro</option>
+            <option value="blue">Azul</option>
+            <option value="warm">Lounge</option>
+          </select>
+        </label>
+        <label class="sel" for="langSel">Língua
+          <select id="langSel"></select>
+        </label>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="side-head">
+        <div>
+          <h2 id="talkName"></h2>
+          <p id="talkRole" class="muted"></p>
+        </div>
+        <button class="ghost" data-nav="back">Voltar</button>
+      </div>
+      <div id="log" class="log script" aria-live="polite" aria-label="Transcrição da conversa"></div>
+      <form id="textForm" class="text-form">
+        <input id="textIn" placeholder="Escreva uma mensagem" autocomplete="off" aria-label="Mensagem para o avatar">
+        <button type="submit">Enviar</button>
+      </form>
+    </aside>
+  </div>
+
+  <!-- Detalhe de uma aparência do catálogo -->
+  <dialog id="lookDlg" class="look-dlg" aria-labelledby="lookDlgTitle">
+    <img alt="">
+    <div class="look-info">
+      <h2 id="lookDlgTitle"></h2>
+      <p class="meta muted"></p>
+      <button id="tryBtn">Conversar agora</button>
+      <button id="useBtn" class="ghost">Criar avatar com esta cara</button>
+      <button id="lookClose" class="link">Fechar</button>
+    </div>
+  </dialog>
+
+  <!-- Editor -->
+  <dialog id="editor" aria-labelledby="editTitle">
+    <form id="editForm" method="dialog">
+      <h2 id="editTitle">Novo avatar</h2>
+      <div class="field">
+        <span class="lbl" id="lookPickLabel">Aparência <span id="lookName" class="muted"></span></span>
+        <div id="lookPick" class="look-pick" role="group" aria-labelledby="lookPickLabel"></div>
+      </div>
+      <div class="grid2">
+        <label>Nome<input name="name" required maxlength="60" autocomplete="off"></label>
+        <label>Papel<input name="role" maxlength="120" placeholder="Por exemplo, rececionista virtual" autocomplete="off"></label>
+      </div>
+      <div class="field">
+        <label for="voiceSel" class="lbl">Voz</label>
+        <div class="voice-row">
+          <select id="voiceSel" name="voice"></select>
+          <button type="button" id="voiceTry" class="ghost">Ouvir</button>
+        </div>
+        <input type="hidden" name="gender">
+      </div>
+      <fieldset>
+        <legend>Línguas <span class="muted">(até 10; o avatar deteta sozinho qual está a ouvir)</span></legend>
+        <div id="langChecks" class="checks"></div>
+      </fieldset>
+      <label>Saudação<input name="greeting" maxlength="500" placeholder="O que diz ao iniciar a conversa" autocomplete="off"></label>
+      <label>Personalidade e instruções<textarea name="instructions" rows="4" maxlength="4000" placeholder="Quem é, como fala, o que deve e não deve fazer"></textarea></label>
+      <fieldset class="docs">
+        <legend>Conhecimento <span class="muted">(o avatar responde com base nisto)</span></legend>
+        <div id="docsArea">
+          <ul id="docList" class="doc-list"></ul>
+          <div class="doc-add">
+            <label class="file-btn">Carregar ficheiros
+              <input id="docFiles" type="file" multiple accept=".pdf,.docx,.txt,.md,.csv" hidden>
+            </label>
+            <span class="muted">PDF, Word ou TXT</span>
+            <span class="spacer"></span>
+            <input id="docUrl" type="url" placeholder="https:// (página web)" aria-label="Endereço de página web">
+            <button type="button" id="docUrlBtn" class="ghost">Adicionar página</button>
+          </div>
+          <p id="docMsg" class="muted doc-msg" role="status" aria-live="polite"></p>
+        </div>
+        <label>Notas rápidas <span class="muted">(perguntas frequentes, horários, contactos)</span><textarea name="knowledge" rows="4" maxlength="30000"></textarea></label>
+      </fieldset>
+      <fieldset class="integration-fs">
+        <legend>Integração <span class="muted">(ligação a um sistema externo)</span></legend>
+        <div class="field">
+          <label for="integrationSel" class="lbl">Serviço</label>
+          <select id="integrationSel" name="integrationService">
+            <option value="">Nenhuma</option>
+            <option value="servicenow">ServiceNow</option>
+            <option value="salesforce">Salesforce</option>
+            <option value="zendesk">Zendesk</option>
+            <option value="hubspot">HubSpot</option>
+            <option value="slack">Slack</option>
+            <option value="rest">REST API genérica</option>
+          </select>
+        </div>
+        <div id="integrationFields" class="integration-fields"></div>
+      </fieldset>
+      <div class="actions">
+        <button type="button" id="delBtn" class="danger">Apagar avatar</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="cancelBtn">Cancelar</button>
+        <button type="submit" id="saveBtn">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modo quiosque: ecrã de entrada (abre com ?quiosque=<id do avatar>) -->
+  <div id="attract" class="attract" hidden>
+    <img id="attractImg" alt="">
+    <div class="attract-text">
+      <h1 id="attractName"></h1>
+      <p id="attractRole"></p>
+      <button id="attractBtn">Toque para conversar</button>
+      <p class="langs" id="attractLangs"></p>
+    </div>
+  </div>
+
+  <script src="catalog.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
