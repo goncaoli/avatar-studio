@@ -29,6 +29,7 @@ const DEPLOYMENT = env("AZURE_OPENAI_DEPLOYMENT", "gpt-5.1");
 const SPEECH_KEY = env("SPEECH_KEY", env("AZURE_OPENAI_API_KEY"));
 const SPEECH_REGION = env("SPEECH_REGION");
 const PUBLIC_GUEST_MODE = env("PUBLIC_GUEST_MODE").toLowerCase() === "true";
+const PUBLIC_AVATAR_EDITOR = env("PUBLIC_AVATAR_EDITOR").toLowerCase() === "true";
 const PUBLIC_CHAT_LIMIT = 20;
 const PUBLIC_CHAT_WINDOW_MS = 60_000;
 const publicChatRequests = [];
@@ -39,6 +40,14 @@ function allowPublicChat() {
   if (publicChatRequests.length >= PUBLIC_CHAT_LIMIT) return false;
   publicChatRequests.push(Date.now());
   return true;
+}
+function isAppAuthenticated(req) {
+  const encoded = req.headers["x-ms-client-principal"];
+  if (!encoded) return false;
+  try {
+    const principal = JSON.parse(Buffer.from(encoded, "base64").toString("utf8"));
+    return !!principal.auth_typ && Array.isArray(principal.claims) && principal.claims.length > 0;
+  } catch { return false; }
 }
 
 // --- Avatares ------------------------------------------------------------
@@ -122,8 +131,8 @@ function cleanIntegration(i) {
   return null;
 }
 const PRIVATE_INTEGRATION_FIELDS = ["clientId", "clientSecret", "apiToken", "accessToken", "botToken", "apiKey"];
-function publicAvatar(avatar) {
-  if (PUBLIC_GUEST_MODE) {
+function publicAvatar(avatar, admin = false) {
+  if (PUBLIC_GUEST_MODE && !admin && !PUBLIC_AVATAR_EDITOR) {
     return {
       id: avatar.id, name: avatar.name, role: avatar.role,
       character: avatar.character, style: avatar.style, kind: avatar.kind,
@@ -889,18 +898,20 @@ async function serveStatic(req, res) {
 const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, "http://x");
   try {
-    if (PUBLIC_GUEST_MODE && (
-      (pathname === "/api/avatars" && req.method !== "GET") ||
-      pathname.startsWith("/api/avatars/") ||
+    const admin = isAppAuthenticated(req);
+    if (PUBLIC_GUEST_MODE && !admin && (
+      (pathname === "/api/avatars" && req.method !== "GET" && !PUBLIC_AVATAR_EDITOR) ||
+      (pathname.startsWith("/api/avatars/") && (!PUBLIC_AVATAR_EDITOR || /\/docs(?:\/|$)/.test(pathname))) ||
       pathname === "/api/integration" ||
       pathname === "/api/conversations" ||
       pathname.startsWith("/api/conversations/")
-    )) return send(res, 403, { error: "Esta função não está disponível no modo de visitante." });
+    )) return send(res, 401, { error: "Inicie sessão para administrar os avatares." });
 
     if (pathname === "/api/config" && req.method === "GET")
       return send(res, 200, { speechRegion: SPEECH_REGION, hasSpeech: !!(SPEECH_KEY && SPEECH_REGION),
         hasModel: !!(env("AZURE_OPENAI_ENDPOINT") && env("AZURE_OPENAI_API_KEY")), deployment: DEPLOYMENT,
-        publicMode: PUBLIC_GUEST_MODE });
+        publicMode: PUBLIC_GUEST_MODE, publicEditor: PUBLIC_AVATAR_EDITOR,
+        isAdmin: PUBLIC_GUEST_MODE && admin });
 
     if (pathname === "/api/speech-token" && req.method === "GET") return send(res, 200, await speechToken());
     if (pathname === "/api/chat" && req.method === "POST") return await chat(req, res);
@@ -922,14 +933,15 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "DELETE") { await fs.rm(convFile(cm[1]), { force: true }); return send(res, 200, { ok: true }); }
     }
 
-    if (pathname === "/api/avatars" && req.method === "GET") return send(res, 200, (await loadAvatars()).map(publicAvatar));
+    if (pathname === "/api/avatars" && req.method === "GET") return send(res, 200, (await loadAvatars()).map((avatar) => publicAvatar(avatar, admin)));
     if (pathname === "/api/avatars" && req.method === "POST") {
       const list = await loadAvatars();
       const body = await readJson(req);
       const slug = str(body.name, 30).toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "avatar";
-      const a = cleanAvatar(body, `${slug}-${crypto.randomBytes(3).toString("hex")}`);
+      const input = PUBLIC_GUEST_MODE && !admin ? { ...body, docs: [], integration: null } : body;
+      const a = cleanAvatar(input, `${slug}-${crypto.randomBytes(3).toString("hex")}`);
       list.push(a); await saveAvatars(list);
-      return send(res, 201, publicAvatar(a));
+      return send(res, 201, publicAvatar(a, admin));
     }
     const m = pathname.match(/^\/api\/avatars\/([\w-]+)$/);
     if (m) {
@@ -938,10 +950,12 @@ const server = http.createServer(async (req, res) => {
       if (i < 0) return send(res, 404, { error: "Avatar não encontrado" });
       if (req.method === "PUT") {
         const current = list[i];
-        const updated = cleanAvatar({ ...(await readJson(req)), docs: current.docs }, m[1]);
-        updated.integration = preserveIntegrationSecrets(updated.integration, current.integration);
+        const body = await readJson(req);
+        const guestEdit = PUBLIC_GUEST_MODE && !admin;
+        const updated = cleanAvatar({ ...body, docs: current.docs, integration: guestEdit ? current.integration : body.integration }, m[1]);
+        if (!guestEdit) updated.integration = preserveIntegrationSecrets(updated.integration, current.integration);
         list[i] = updated;
-        await saveAvatars(list); return send(res, 200, publicAvatar(updated));
+        await saveAvatars(list); return send(res, 200, publicAvatar(updated, admin));
       }
       if (req.method === "DELETE") {
         list.splice(i, 1); await saveAvatars(list);

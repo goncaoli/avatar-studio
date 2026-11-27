@@ -53,6 +53,8 @@ textarea { resize: vertical; }
 .tabs a { display: flex; align-items: center; padding: 0 12px; color: var(--ink-2); text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs a:hover { color: var(--ink); }
 .tabs a.on { color: var(--ink); border-bottom-color: var(--ink); }
+.auth-link { display: inline-flex; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 500; }
+.auth-link:hover { border-color: var(--ink-2); }
 .status { margin-left: auto; font-size: 13px; color: var(--ink-2); }
 .status.warn { color: #9A5B00; }
 @media (max-width: 720px) {

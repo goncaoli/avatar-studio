@@ -10,9 +10,11 @@ A opção `--use-system-ca` é necessária na rede Capgemini, por causa da inspe
 ## Azure App Service
 Usar App Service Linux com Node 24 LTS e arrancar com `npm start`. Nas definições da aplicação, configurar `AVATAR_DATA_DIR=/home/data`; o App Service mantém os ficheiros nesse caminho entre reinícios e implementações. Configurar também as chaves Azure OpenAI e Speech como variáveis de ambiente, nunca no repositório. As credenciais do ServiceNow podem ser definidas em `SERVICENOW_CLIENT_ID` e `SERVICENOW_CLIENT_SECRET`.
 
-Para uma demonstração pública sem início de sessão, definir `PUBLIC_GUEST_MODE=true`. Nesse modo, os visitantes podem consultar o catálogo e conversar, mas a edição, as integrações e o histórico ficam desativados; as conversas não são guardadas e há um limite global de 20 pedidos de chat por minuto. Este limite reduz abuso, mas não substitui alertas e limites de gastos nos serviços de IA.
+Para uma demonstração pública, definir `PUBLIC_GUEST_MODE=true`. Os visitantes podem consultar o catálogo e conversar sem início de sessão. Para também permitir que qualquer visitante crie, edite e apague avatares, definir `PUBLIC_AVATAR_EDITOR=true`. Nesse modo, qualquer pessoa com o endereço pode alterar nomes, aparências, instruções e notas; as conversas não são guardadas e o chat não executa integrações. Os uploads/documentos e ações de integração continuam protegidos. Há um limite global de 20 pedidos de chat por minuto, que não substitui alertas e limites de gastos nos serviços de IA.
 
-Manter uma instância enquanto os dados forem guardados em ficheiros. Para voltar a permitir administração ou integrações, proteger essas rotas com autenticação antes de desativar o modo público. Para escalar ou servir vários escritores em simultâneo, migrar os dados para uma base de dados e armazenamento de objetos.
+Para voltar a restringir a edição, definir `PUBLIC_AVATAR_EDITOR=false` e configurar **App Service → Authentication** com Microsoft Entra. Manter o acesso anónimo permitido para o catálogo e o chat público; nesse modo, só sessões Entra autenticadas podem administrar os avatares.
+
+Manter uma instância enquanto os dados forem guardados em ficheiros. Para escalar ou servir vários escritores em simultâneo, migrar os dados para uma base de dados e armazenamento de objetos.
 
 ## Como funciona
 | Peça | Serviço |

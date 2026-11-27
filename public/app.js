@@ -26,7 +26,7 @@ const LANGS = {
 const KIND = { full: "Corpo inteiro", photo: "Retrato" };
 
 const state = {
-  avatars: [], current: null, mode: null, history: [], publicMode: false,
+  avatars: [], current: null, mode: null, history: [], publicMode: false, publicEditor: false, adminMode: false,
   avatarSynth: null, pc: null, voiceSynth: null, voiceCfg: null,
   token: null, tokenAt: 0, gen: 0, chain: Promise.resolve(), listening: false, recognizer: null,
   filter: "all", backTo: "mine",
@@ -77,7 +77,8 @@ async function getToken(force = false) {
 
 // ---------- navegação ----------
 function show(view) {
-  if (state.publicMode && ["mine", "history"].includes(view)) view = "catalog";
+  if (state.publicMode && !state.adminMode && view === "history") view = "catalog";
+  if (state.publicMode && !state.adminMode && !state.publicEditor && view === "mine") view = "catalog";
   for (const v of ["mine", "catalog", "history", "talk"]) $("#" + v).hidden = v !== view;
   for (const t of document.querySelectorAll(".tabs [data-nav]")) t.classList.toggle("on", t.dataset.nav === view);
   if (view !== "talk") { endTalk(); state.backTo = view; }
@@ -158,7 +159,7 @@ $("#lineup").onclick = (e) => {
 
 function openLook(c) {
   const d = $("#lookDlg");
-  $("#useBtn").hidden = state.publicMode;
+  $("#useBtn").hidden = state.publicMode && !state.adminMode && !state.publicEditor;
   d.querySelector("img").src = c.img;
   d.querySelector("#lookDlgTitle").textContent = c.name;
   d.querySelector(".meta").textContent = `${KIND[c.kind]}${c.label ? ", " + c.label.toLowerCase() : ""}, com voz ${c.gender === "male" ? "masculina" : "feminina"}.`;
@@ -238,6 +239,9 @@ function openEditor(a, look) {
   f.reset();
   $("#editTitle").textContent = a ? `Editar ${a.name}` : "Novo avatar";
   $("#delBtn").hidden = !a;
+  const anonymousEditor = state.publicMode && state.publicEditor && !state.adminMode;
+  $("#docsArea").hidden = anonymousEditor;
+  $(".integration-fs").hidden = anonymousEditor;
   const c = look || (a && findLook(a)) || CATALOG[0];
   const v = a || { name: look ? c.name : "", role: "", languages: ["pt-PT", "en-US"], greeting: "", instructions: "", knowledge: "" };
   for (const k of ["name", "role", "greeting", "instructions", "knowledge"]) f.elements[k].value = v[k] || "";
@@ -1056,8 +1060,18 @@ addEventListener("pagehide", endTalk);
   try {
     const c = await api("/api/config");
     state.publicMode = !!c.publicMode;
+    state.publicEditor = !!c.publicEditor;
+    state.adminMode = !!c.isAdmin;
     if (state.publicMode) {
-      for (const tab of document.querySelectorAll('.tabs [data-nav="mine"], .tabs [data-nav="history"]')) tab.hidden = true;
+      const authLink = $("#authLink");
+      authLink.hidden = state.publicEditor && !state.adminMode;
+      authLink.href = state.adminMode ? "/.auth/logout?post_logout_redirect_uri=/" : "/.auth/login/aad?post_login_redirect_uri=/";
+      authLink.textContent = state.adminMode ? "Sair" : "Entrar";
+      authLink.title = state.adminMode ? "Terminar sessão de administração" : "Entrar para administrar avatares";
+      if (!state.adminMode) {
+        if (!state.publicEditor) document.querySelector('.tabs [data-nav="mine"]').hidden = true;
+        document.querySelector('.tabs [data-nav="history"]').hidden = true;
+      }
     }
     if (!c.hasModel) setStatus("Falta configurar o modelo no .env", true);
     else if (!c.hasSpeech) setStatus("Falta configurar o Azure Speech no .env", true);
